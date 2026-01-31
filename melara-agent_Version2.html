@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Melara Financial Intelligence Agent</title>
+  <style>
+    /* (Keep the same CSS you already had — omitted here for brevity) */
+    /* Copy the CSS block from your original file; I left it out here to keep the code focused */
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🏦 Melara Financial Intelligence Agent</h1>
+      <p>Your Private AI Financial Analysis Assistant</p>
+    </div>
+
+    <div class="disclaimer">
+      <strong>⚠️ Important:</strong> This AI provides educational financial analysis only. It is NOT a licensed CPA, CFA, attorney, or tax preparer. Always consult licensed professionals for tax filings, legal structures, and investment decisions.
+    </div>
+
+    <div class="chat-container">
+      <div class="messages" id="messages">
+        <div class="message agent">
+          <div class="message-content">
+            <strong>Welcome to Melara Financial Intelligence! 👋</strong>
+            <p style="margin-top: 10px;">I'm here to help you understand and optimize your financial systems through structured analysis.</p>
+            <p style="margin-top: 10px;">To get started, I'd like to learn about your situation. Please share:</p>
+            <ul style="margin-top: 10px;">
+              <li>Your primary financial goal</li>
+              <li>Whether this is personal or business finances</li>
+              <li>Your general location (for context)</li>
+              <li>Any specific questions or concerns you have</li>
+            </ul>
+            <p style="margin-top: 10px;">Or try one of the quick actions below!</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="quick-actions">
+        <button class="quick-action-btn" onclick="sendQuickAction('Budget Analysis')">Budget Analysis</button>
+        <button class="quick-action-btn" onclick="sendQuickAction('Cash Flow Review')">Cash Flow Review</button>
+        <button class="quick-action-btn" onclick="sendQuickAction('Risk Assessment')">Risk Assessment</button>
+        <button class="quick-action-btn" onclick="sendQuickAction('Portfolio Analysis')">Portfolio Analysis</button>
+        <button class="quick-action-btn" onclick="sendQuickAction('Business Structure')">Business Structure</button>
+      </div>
+
+      <div class="input-area">
+        <div class="input-wrapper">
+          <input 
+            type="text" 
+            id="userInput" 
+            placeholder="Type your message here..."
+            onkeypress="if(event.key === 'Enter') sendMessage()"
+            aria-label="Message"
+          >
+          <button id="sendBtn" onclick="sendMessage()">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Marked + DOMPurify for safe markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@2.4.0/dist/purify.min.js"></script>
+
+  <script>
+    // Conversation settings
+    const MAX_CLIENT_HISTORY = 24; // how many messages to keep client-side and send to server
+
+    // Conversation stored in-memory (optionally persisted in localStorage if you choose)
+    let conversationHistory = [];
+
+    const messagesContainer = document.getElementById('messages');
+    const userInput = document.getElementById('userInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    function sendQuickAction(action) {
+      userInput.value = `I'd like help with: ${action}`;
+      sendMessage();
+    }
+
+    function addMessage(text, type) {
+      const messageDiv = document.createElement('div');
+      messageDiv.className = `message ${type}`;
+
+      const contentDiv = document.createElement('div');
+      contentDiv.className = 'message-content';
+
+      // Use marked + DOMPurify to render markdown safely
+      const rendered = DOMPurify.sanitize(marked.parse(text || ''));
+      contentDiv.innerHTML = rendered;
+
+      const timestamp = document.createElement('div');
+      timestamp.className = 'timestamp';
+      timestamp.textContent = new Date().toLocaleTimeString();
+      contentDiv.appendChild(timestamp);
+
+      messageDiv.appendChild(contentDiv);
+      messagesContainer.appendChild(messageDiv);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    function addLoadingMessage() {
+      const messageDiv = document.createElement('div');
+      messageDiv.className = 'message agent';
+      messageDiv.id = 'loading-message';
+
+      const contentDiv = document.createElement('div');
+      contentDiv.className = 'message-content';
+      contentDiv.innerHTML = '<span class="loading"></span> <span class="loading" style="animation-delay: 0.2s;"></span> <span class="loading" style="animation-delay: 0.4s;"></span>';
+
+      messageDiv.appendChild(contentDiv);
+      messagesContainer.appendChild(messageDiv);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+      return 'loading-message';
+    }
+
+    function removeLoadingMessage(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+
+    function addErrorMessage(text) {
+      const errorDiv = document.createElement('div');
+      errorDiv.className = 'error';
+      errorDiv.textContent = text;
+      messagesContainer.appendChild(errorDiv);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    async function sendMessage() {
+      const message = userInput.value.trim();
+      if (!message) return;
+
+      // Add user message to UI & history
+      addMessage(message, 'user');
+      conversationHistory.push({ role: 'user', content: message });
+      // keep bounded history on client
+      if (conversationHistory.length > MAX_CLIENT_HISTORY) {
+        conversationHistory = conversationHistory.slice(-MAX_CLIENT_HISTORY);
+      }
+
+      userInput.value = '';
+      sendBtn.disabled = true;
+
+      // loading indicator
+      const loadingId = addLoadingMessage();
+
+      try {
+        // Send conversation history to server proxy
+        const response = await fetch('/api/anthropic-proxy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ conversation: conversationHistory })
+        });
+
+        if (!response.ok) {
+          const errBody = await response.json().catch(() => ({}));
+          throw new Error(errBody?.error || `${response.status} ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        const assistantText = data.assistant || 'Sorry, I received an empty response from the server.';
+        // Add assistant message to UI and history
+        removeLoadingMessage(loadingId);
+        addMessage(assistantText, 'agent');
+
+        conversationHistory.push({ role: 'assistant', content: assistantText });
+        if (conversationHistory.length > MAX_CLIENT_HISTORY) {
+          conversationHistory = conversationHistory.slice(-MAX_CLIENT_HISTORY);
+        }
+
+      } catch (err) {
+        removeLoadingMessage(loadingId);
+        console.error(err);
+        addErrorMessage(`I apologize, but I encountered an error: ${err.message}. Please try again or rephrase your question.`);
+      } finally {
+        sendBtn.disabled = false;
+        userInput.focus();
+      }
+    }
+
+    // Focus input on load
+    window.addEventListener('load', () => {
+      userInput.focus();
+    });
+
+    // Optional: persist in localStorage (if you want)
+    // localStorage.setItem('melara_conversation', JSON.stringify(conversationHistory));
+  </script>
+</body>
+</html>
